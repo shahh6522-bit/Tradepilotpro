@@ -1,11 +1,37 @@
-export default async () => {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
-  if (!token || !chatId) return new Response(JSON.stringify({ok:false,error:'Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID.'}), {status:503,headers:{'content-type':'application/json'}});
-  const message = '✅ TradePilot PRO connected! Telegram signal alerts are configured.';
-  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({chat_id:chatId,text:message})
+// Sends a one-off test message to the configured Telegram chat and returns
+// Telegram's actual sendMessage response. The bot token is never returned.
+import { getTelegramConfig, sendTelegramMessage, hintFor } from '../lib/telegram.mjs';
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body, null, 2), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
-  const data = await res.json();
-  return new Response(JSON.stringify({ok:res.ok && data.ok===true,telegram:data.ok?'Test message sent.':(data.description||'Telegram request failed.')}), {status:res.ok?200:502,headers:{'content-type':'application/json'}});
+
+export default async (req) => {
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return json({ ok: false, error: 'Method not allowed. Use GET or POST.' }, 405);
+  }
+
+  const { token, chatId, missing } = getTelegramConfig();
+  if (missing.length) {
+    return json({
+      ok: false,
+      error: `Missing environment variable(s): ${missing.join(', ')}. Add them in Netlify and redeploy.`,
+    }, 503);
+  }
+
+  const text = `✅ TradePilot PRO connected!\nTelegram signal alerts are configured.\nTest sent at ${new Date().toISOString()}`;
+  const result = await sendTelegramMessage({ token, chatId, text });
+
+  const body = {
+    ok: result.ok,
+    message: result.ok ? 'Test message sent to Telegram.' : 'Telegram sendMessage failed.',
+    telegramHttpStatus: result.httpStatus,
+    telegram: result.telegram,
+  };
+  const hint = result.ok ? undefined : hintFor(result);
+  if (hint) body.hint = hint;
+
+  return json(body, result.ok ? 200 : 502);
 };
