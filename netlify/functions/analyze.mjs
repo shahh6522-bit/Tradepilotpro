@@ -58,6 +58,43 @@ function makeSignal(symbol, tf, entry, m15, m30, h1) {
   return {symbol,timeframe:tf,signal:side,confidence:Math.min(95,score),entry:round(entry.price),stopLoss:sl?round(sl):null,takeProfits:targets.map(round),riskReward:'1:2 / 1:3 / 1:4',indicators:{rsi:round(m15.rsi),macd:round(m15.macd),ema20:round(m15.ema20),ema50:round(m30.ema50),ema200:round(h1.ema200),atr:round(entry.atr),atrPercent:round(volPct)},reasons,updatedAt:new Date().toISOString(),disclaimer:'Educational technical-analysis signal only. Not financial advice; no profit guarantee. Verify spread, slippage and news before trading.'};
 }
 function round(n){return Number(Number(n).toFixed(5));}
+
+async function reviewWithAI(signal) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return { status: 'not_configured', decision: signal.signal, reason: 'AI review is not configured.' };
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: 'You are a cautious market-risk reviewer, not a signal generator. Review the supplied technical signal only. Never change WAIT into BUY or SELL. You may keep BUY/SELL only if the evidence is coherent; otherwise downgrade to WAIT. Return JSON with decision (BUY, SELL, or WAIT), reason (short string), and riskFlags (array of short strings). Do not predict guaranteed outcomes.' },
+          { role: 'user', content: JSON.stringify(signal) }
+        ]
+      })
+    });
+    if (!response.ok) throw new Error(`OpenAI API returned ${response.status}`);
+    const data = await response.json();
+    const raw = data.choices?.[0]?.message?.content;
+    if (!raw) throw new Error('Empty AI response');
+    const review = JSON.parse(raw);
+    const allowed = ['BUY', 'SELL', 'WAIT'];
+    let decision = allowed.includes(review.decision) ? review.decision : 'WAIT';
+    if (signal.signal === 'WAIT') decision = 'WAIT';
+    if (decision !== signal.signal && decision !== 'WAIT') decision = 'WAIT';
+    return {
+      status: 'active',
+      decision,
+      reason: typeof review.reason === 'string' ? review.reason.slice(0, 400) : 'AI review completed.',
+      riskFlags: Array.isArray(review.riskFlags) ? review.riskFlags.slice(0, 5).map(x => String(x).slice(0, 120)) : []
+    };
+  } catch (error) {
+    return { status: 'error', decision: signal.signal, reason: 'AI review unavailable; showing technical analysis only.', riskFlags: [String(error.message || 'AI review failed').slice(0, 120)] };
+  }
+}
 export default async (req) => {
   const url=new URL(req.url); const symbol=url.searchParams.get('symbol')||'XAU/USD'; const timeframe=url.searchParams.get('timeframe')||'M15';
   if(!SYMBOLS[symbol]||!['M15','M30','H1'].includes(timeframe))return new Response(JSON.stringify({error:'Invalid symbol or timeframe.'}),{status:400,headers:{'content-type':'application/json'}});
@@ -68,6 +105,13 @@ export default async (req) => {
     if(a.length<205||b.length<205||c.length<205)throw new Error('Not enough candle history for EMA 200. Try again later.');
     const selected=timeframe==='M15'?a:timeframe==='M30'?b:c;
     const signal=makeSignal(symbol,timeframe,calc(selected),calc(a),calc(b),calc(c));
+    signal.aiAnalysis = await reviewWithAI(signal);
+    if (signal.signal !== 'WAIT' && signal.aiAnalysis.decision === 'WAIT') {
+      signal.signal = 'WAIT';
+      signal.stopLoss = null;
+      signal.takeProfits = [];
+      signal.reasons.push('AI risk review downgraded this setup to WAIT');
+    }
     return new Response(JSON.stringify(signal),{headers:{'content-type':'application/json','cache-control':'no-store'}});
   } catch(e){return new Response(JSON.stringify({error:e.message||'Unable to analyze market data.'}),{status:502,headers:{'content-type':'application/json'}});}
 };
