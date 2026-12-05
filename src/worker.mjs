@@ -57,22 +57,16 @@ export default {
         worker: "tradepilotpro",
         twelveDataConfigured: Boolean(env.TWELVE_DATA_API_KEY),
         openAIConfigured: Boolean(env.OPENAI_API_KEY),
-        telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
-        telegramTestConfigured: Boolean(env.TELEGRAM_TEST_SECRET)
+        telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID)
       }), {
         headers: { "content-type": "application/json", "cache-control": "no-store" }
       });
     }
 
-    // Temporary, secret-protected manual test endpoint. Remove after testing.
+    // Sends only a fixed test message to the configured chat; rate-limited to reduce abuse.
     if (url.pathname === "/api/telegram/test") {
       if (request.method !== "GET") {
         return new Response(JSON.stringify({ ok: false, error: "Method not allowed" }), { status: 405 });
-      }
-      if (!env.TELEGRAM_TEST_SECRET || url.searchParams.get("key") !== env.TELEGRAM_TEST_SECRET) {
-        return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), {
-          status: 401, headers: { "content-type": "application/json", "cache-control": "no-store" }
-        });
       }
       if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
         return new Response(JSON.stringify({ ok: false, error: "Telegram bot token or chat ID is missing" }), {
@@ -81,14 +75,14 @@ export default {
       }
       const rateKey = new Request("https://tradepilotpro.workers.dev/api/telegram-test-rate-limit");
       if (await caches.default.match(rateKey)) {
-        return new Response(JSON.stringify({ ok: false, error: "Please wait one minute before testing again" }), {
+        return new Response(JSON.stringify({ ok: false, error: "Please wait ten minutes before testing again" }), {
           status: 429, headers: { "content-type": "application/json", "cache-control": "no-store" }
         });
       }
       const result = await sendTelegramText("✅ TradePilot PRO: Telegram connection test successful. Alerts are connected.", env);
       if (result.ok) {
         await caches.default.put(rateKey, new Response("sent", {
-          headers: { "cache-control": "public, max-age=60" }
+          headers: { "cache-control": "public, max-age=600" }
         }));
       }
       return new Response(JSON.stringify(result), {
