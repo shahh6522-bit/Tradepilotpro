@@ -9,7 +9,8 @@ export default {
       return new Response(JSON.stringify({
         worker: "tradepilotpro",
         twelveDataConfigured: Boolean(env.TWELVE_DATA_API_KEY),
-        openAIConfigured: Boolean(env.OPENAI_API_KEY)
+        openAIConfigured: Boolean(env.OPENAI_API_KEY),
+        telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID)
       }), {
         headers: {
           "content-type": "application/json",
