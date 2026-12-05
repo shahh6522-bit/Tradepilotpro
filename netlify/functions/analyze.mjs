@@ -121,7 +121,7 @@ async function reviewWithAI(signal, env = {}) {
     status: active.length === 2 ? 'multi_ai_active' : active.length === 1 ? 'single_ai_active' : 'unavailable',
     decision,
     providers: { openai: openai.status, groq: groq.status },
-    reason: reasons.join(' | ') || 'No AI review available; technical analysis only.',
+    reason: reasons.join(' | ') || `No AI review available. OpenAI: ${openai.status}${openai.riskFlags?.length ? ` (${openai.riskFlags.join('; ')})` : ''}. Groq: ${groq.status}${groq.riskFlags?.length ? ` (${groq.riskFlags.join('; ')})` : ''}.`,
     riskFlags: [...new Set(riskFlags)].slice(0, 8)
   };
 }
