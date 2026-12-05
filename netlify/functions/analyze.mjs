@@ -61,7 +61,7 @@ function round(n){return Number(Number(n).toFixed(5));}
 
 async function callReviewer(provider, signal, env = {}) {
   const isGroq = provider === 'groq';
-  const apiKey = env[isGroq ? 'GROQ_API_KEY' : 'OPENAI_API_KEY'] || '';
+  const apiKey = env[isGroq ? 'GROQ_API_KEY' : 'OPENAI_API_KEY'] || process.env[isGroq ? 'GROQ_API_KEY' : 'OPENAI_API_KEY'] || '';
   if (!apiKey) return { status: 'not_configured', decision: null, reason: 'API key not configured.' };
   const endpoint = isGroq ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
   const model = isGroq ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
@@ -128,8 +128,8 @@ async function reviewWithAI(signal, env = {}) {
 export default async (req, env = {}) => {
   const url=new URL(req.url); const symbol=url.searchParams.get('symbol')||'XAU/USD'; const timeframe=url.searchParams.get('timeframe')||'M15';
   if(!SYMBOLS[symbol]||!['M15','M30','H1'].includes(timeframe))return new Response(JSON.stringify({error:'Invalid symbol or timeframe.'}),{status:400,headers:{'content-type':'application/json'}});
-  const key=env.TWELVE_DATA_API_KEY || '';
-  if(!key)return new Response(JSON.stringify({error:'Market data API is not configured. Add TWELVE_DATA_API_KEY in Netlify environment variables, then redeploy.'}),{status:503,headers:{'content-type':'application/json'}});
+  const key=env.TWELVE_DATA_API_KEY || process.env.TWELVE_DATA_API_KEY || '';
+  if(!key)return new Response(JSON.stringify({error:'Market data API is not configured. Add TWELVE_DATA_API_KEY in Cloudflare Worker Variables and Secrets, then redeploy.'}),{status:503,headers:{'content-type':'application/json'}});
   try {
     const [a,b,c]=await Promise.all([fetchSeries(symbol,'15min',260,key),fetchSeries(symbol,'30min',260,key),fetchSeries(symbol,'1h',260,key)]);
     if(a.length<205||b.length<205||c.length<205)throw new Error('Not enough candle history for EMA 200. Try again later.');
