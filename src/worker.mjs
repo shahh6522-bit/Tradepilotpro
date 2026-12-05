@@ -13,14 +13,18 @@ async function sendTelegramText(text, env) {
 async function notifyTelegram(signal, env, ctx) {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
   if (!["BUY", "SELL"].includes(signal.signal)) return;
+  // Smart alert filter: only high-scoring setups with an active AI review and no risk flags.
+  if (Number(signal.confidence) < 85) return;
+  if (!signal.aiAnalysis || signal.aiAnalysis.status === "unavailable") return;
+  if (Array.isArray(signal.aiAnalysis.riskFlags) && signal.aiAnalysis.riskFlags.length) return;
+  if (signal.aiAnalysis.decision !== signal.signal) return;
 
   const cache = caches.default;
   const dedupeUrl = new URL("https://tradepilotpro.workers.dev/api/telegram-dedupe");
   dedupeUrl.search = new URLSearchParams({
     symbol: signal.symbol || "",
     timeframe: signal.timeframe || "",
-    side: signal.signal,
-    entry: String(signal.entry ?? "")
+    side: signal.signal
   }).toString();
   const dedupeRequest = new Request(dedupeUrl.toString());
   if (await cache.match(dedupeRequest)) return;
@@ -32,8 +36,10 @@ async function notifyTelegram(signal, env, ctx) {
     `Entry: ${signal.entry ?? "—"}`,
     `Stop Loss: ${signal.stopLoss ?? "—"}`,
     `Take Profits: ${Array.isArray(signal.takeProfits) && signal.takeProfits.length ? signal.takeProfits.join(" / ") : "—"}`,
-    `Confidence: ${signal.confidence ?? "—"}%`,
-    "Educational signal only — verify market conditions before trading."
+    `Rule score: ${signal.confidence ?? "—"}% (not a win probability)`,
+    `AI review: ${signal.aiAnalysis?.status || "—"}`,
+    "Smart alert: high-score setup passed the AI risk review.",
+    "Educational only — verify market conditions before trading."
   ].join("\n");
 
   const send = async () => {
