@@ -59,32 +59,34 @@ function makeSignal(symbol, tf, entry, m15, m30, h1) {
 }
 function round(n){return Number(Number(n).toFixed(5));}
 
-async function reviewWithAI(signal) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return { status: 'not_configured', decision: signal.signal, reason: 'AI review is not configured.' };
+async function callReviewer(provider, signal) {
+  const isGroq = provider === 'groq';
+  const apiKey = process.env[isGroq ? 'GROQ_API_KEY' : 'OPENAI_API_KEY'];
+  if (!apiKey) return { status: 'not_configured', decision: null, reason: 'API key not configured.' };
+  const endpoint = isGroq ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
+  const model = isGroq ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
   try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model: 'gpt-4o-mini',
+        model,
         temperature: 0.1,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: 'You are a cautious market-risk reviewer, not a signal generator. Review the supplied technical signal only. Never change WAIT into BUY or SELL. You may keep BUY/SELL only if the evidence is coherent; otherwise downgrade to WAIT. Return JSON with decision (BUY, SELL, or WAIT), reason (short string), and riskFlags (array of short strings). Do not predict guaranteed outcomes.' },
+          { role: 'system', content: 'You are a cautious market-risk reviewer, not a signal generator. Review only the supplied technical signal and indicator evidence. Never change WAIT into BUY or SELL. You may keep BUY/SELL only if the evidence is coherent; otherwise downgrade to WAIT. Return JSON with decision (BUY, SELL, or WAIT), reason (short string), and riskFlags (array of short strings). Do not invent news, prices, or probabilities. Never promise profit.' },
           { role: 'user', content: JSON.stringify(signal) }
         ]
       })
     });
-    if (!response.ok) throw new Error(`OpenAI API returned ${response.status}`);
+    if (!response.ok) throw new Error(`${provider} API returned ${response.status}`);
     const data = await response.json();
     const raw = data.choices?.[0]?.message?.content;
     if (!raw) throw new Error('Empty AI response');
     const review = JSON.parse(raw);
     const allowed = ['BUY', 'SELL', 'WAIT'];
     let decision = allowed.includes(review.decision) ? review.decision : 'WAIT';
-    if (signal.signal === 'WAIT') decision = 'WAIT';
-    if (decision !== signal.signal && decision !== 'WAIT') decision = 'WAIT';
+    if (signal.signal === 'WAIT' || (decision !== signal.signal && decision !== 'WAIT')) decision = 'WAIT';
     return {
       status: 'active',
       decision,
@@ -92,8 +94,36 @@ async function reviewWithAI(signal) {
       riskFlags: Array.isArray(review.riskFlags) ? review.riskFlags.slice(0, 5).map(x => String(x).slice(0, 120)) : []
     };
   } catch (error) {
-    return { status: 'error', decision: signal.signal, reason: 'AI review unavailable; showing technical analysis only.', riskFlags: [String(error.message || 'AI review failed').slice(0, 120)] };
+    return { status: 'error', decision: null, reason: 'AI review unavailable.', riskFlags: [String(error.message || 'AI review failed').slice(0, 120)] };
   }
+}
+
+async function reviewWithAI(signal) {
+  const [openai, groq] = await Promise.all([
+    callReviewer('openai', signal),
+    callReviewer('groq', signal)
+  ]);
+  const active = [openai, groq].filter(x => x.status === 'active');
+  let decision = signal.signal;
+  const reasons = [];
+  const riskFlags = [];
+  for (const review of active) {
+    if (review.decision === 'WAIT') decision = 'WAIT';
+    if (review.reason) reasons.push(review.reason);
+    riskFlags.push(...review.riskFlags);
+  }
+  if (active.length === 2 && active[0].decision !== active[1].decision) {
+    decision = 'WAIT';
+    riskFlags.push('AI reviewers disagree');
+  }
+  if (signal.signal === 'WAIT') decision = 'WAIT';
+  return {
+    status: active.length === 2 ? 'multi_ai_active' : active.length === 1 ? 'single_ai_active' : 'unavailable',
+    decision,
+    providers: { openai: openai.status, groq: groq.status },
+    reason: reasons.join(' | ') || 'No AI review available; technical analysis only.',
+    riskFlags: [...new Set(riskFlags)].slice(0, 8)
+  };
 }
 export default async (req) => {
   const url=new URL(req.url); const symbol=url.searchParams.get('symbol')||'XAU/USD'; const timeframe=url.searchParams.get('timeframe')||'M15';
