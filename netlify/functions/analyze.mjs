@@ -64,7 +64,7 @@ async function callReviewer(provider, signal, env = {}) {
   const apiKey = env[isGroq ? 'GROQ_API_KEY' : 'OPENAI_API_KEY'] || process.env[isGroq ? 'GROQ_API_KEY' : 'OPENAI_API_KEY'] || '';
   if (!apiKey) return { status: 'not_configured', decision: null, reason: 'API key not configured.' };
   const endpoint = isGroq ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
-  const model = isGroq ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
+  const model = isGroq ? 'openai/gpt-oss-120b' : 'gpt-4o-mini';
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
