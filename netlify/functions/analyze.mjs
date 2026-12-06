@@ -88,7 +88,7 @@ async function callReviewer(provider, signal, env = {}) {
       } catch {
         providerMessage = errorBody;
       }
-      const safeMessage = String(providerMessage || 'No provider error detail').replace(/https?:\\/\\/\\S+/g, '[URL]').slice(0, 180);
+      const safeMessage = String(providerMessage || 'No provider error detail').replace(/\s+/g, ' ').slice(0, 180);
       throw new Error(`${provider} API returned ${response.status}: ${safeMessage}`);
     }
     const data = await response.json();
