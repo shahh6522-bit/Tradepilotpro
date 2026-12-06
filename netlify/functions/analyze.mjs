@@ -79,7 +79,18 @@ async function callReviewer(provider, signal, env = {}) {
         ]
       })
     });
-    if (!response.ok) throw new Error(`${provider} API returned ${response.status}`);
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => '');
+      let providerMessage = '';
+      try {
+        const parsed = JSON.parse(errorBody);
+        providerMessage = parsed?.error?.message || parsed?.message || '';
+      } catch {
+        providerMessage = errorBody;
+      }
+      const safeMessage = String(providerMessage || 'No provider error detail').replace(/https?:\\/\\/\\S+/g, '[URL]').slice(0, 180);
+      throw new Error(`${provider} API returned ${response.status}: ${safeMessage}`);
+    }
     const data = await response.json();
     const raw = data.choices?.[0]?.message?.content;
     if (!raw) throw new Error('Empty AI response');
